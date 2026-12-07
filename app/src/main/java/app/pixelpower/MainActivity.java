@@ -20,6 +20,7 @@ import rikka.shizuku.Shizuku;
 /** Setup screen: service/Shizuku status, on/off switch, options, and preview button. */
 public class MainActivity extends Activity {
     private TextView info;
+    private Switch assistSwitch;
     private Switch replaceSwitch;
     private Switch confirmSwitch;
     private Switch dryRunSwitch;
@@ -53,6 +54,12 @@ public class MainActivity extends Activity {
         info.setTextSize(15);
         info.setPadding(0, pad, 0, pad);
         root.addView(info);
+
+        assistSwitch = new Switch(this);
+        assistSwitch.setText("Long-press Power via Digital Assistant (0ms ColorOS)");
+        assistSwitch.setTextSize(16);
+        assistSwitch.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+        root.addView(assistSwitch);
 
         replaceSwitch = new Switch(this);
         replaceSwitch.setText("Replace ColorOS power menu");
@@ -159,15 +166,34 @@ public class MainActivity extends Activity {
         String me = new ComponentName(this, PowerService.class).flattenToString();
         boolean serviceEnabled = list != null && list.contains(me);
         boolean bound = PowerService.instance != null;
+        String curAssist = Settings.Secure.getString(getContentResolver(), "assistant");
+        boolean assistActive = curAssist != null && curAssist.startsWith(getPackageName() + "/")
+                && Settings.System.getInt(getContentResolver(), "quick_turn_on_voice_assistant", 0) == 1;
 
         info.setText("Accessibility service: " + yes(serviceEnabled) + (bound ? " (running)" : "")
                 + "\nShizuku running: " + yes(running) + ", access: " + yes(granted)
+                + "\n0ms Digital Assistant trigger: " + yes(assistActive)
                 + "\n\nHow to open:"
-                + "\n• Press Power + Volume Up, or long-press Power (if set to Power menu in System settings > Power button)."
-                + "\n• Quick Settings tile (“Power menu”) or launcher shortcut."
+                + "\n• Long-press Power (0ms via Digital Assistant, or via Power menu interception)."
+                + "\n• Press Power + Volume Up, Quick Settings tile (“Power menu”), or launcher shortcut."
                 + "\n• External trigger intent: app.pixelpower.SHOW"
                 + "\n\nLong-press Power off or Restart for Safe mode."
-                + "\n\nFail-safe: nothing in ColorOS is disabled. Turn off the switch above or stop this app, and ColorOS's power menu works as normal.");
+                + "\n\nFail-safe: nothing in ColorOS is disabled. Turn off the switches below or stop this app, and ColorOS's power menu works as normal.");
+
+        assistSwitch.setOnCheckedChangeListener(null);
+        assistSwitch.setChecked(assistActive);
+        assistSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (!Shell.ready()) {
+                Toast.makeText(this, "Grant Shizuku access first", Toast.LENGTH_SHORT).show();
+                refresh();
+                return;
+            }
+            Shell.background(() -> {
+                Shell.setAssistantTrigger(this, on);
+                runOnUiThread(this::refresh);
+                info.postDelayed(this::refresh, 800);
+            });
+        });
 
         replaceSwitch.setOnCheckedChangeListener(null);
         replaceSwitch.setChecked(PowerService.replaceEnabled(this));

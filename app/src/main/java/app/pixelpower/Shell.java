@@ -264,4 +264,38 @@ final class Shell {
     static void grantAll(String pkg) {
         exec("cmd deviceidle whitelist +" + pkg);
     }
+
+    /**
+     * Switches long-press Power between Digital Assistant (0ms ColorOS flash, using Pixel Power as
+     * the ASSISTANT role holder) and Power menu (restoring the previous assistant cleanly).
+     * Blocking; call off the main thread.
+     */
+    static boolean setAssistantTrigger(android.content.Context c, boolean enable) {
+        if (!ready()) {
+            return false;
+        }
+        String pkg = c.getPackageName();
+        android.content.SharedPreferences prefs = PowerService.prefs(c);
+        if (enable) {
+            String cur = exec("cmd role get-role-holders android.app.role.ASSISTANT");
+            cur = cur == null ? "" : cur.trim();
+            if (!cur.isEmpty() && !cur.equals(pkg)) {
+                prefs.edit().putString("prev_assistant", cur).apply();
+            }
+            exec("cmd role add-role-holder android.app.role.ASSISTANT " + pkg);
+            exec("settings put system quick_turn_on_voice_assistant 1");
+            Log.i(TAG, "enabled 0ms Digital Assistant trigger (prev=" + prefs.getString("prev_assistant", "") + ")");
+            return true;
+        } else {
+            String prev = prefs.getString("prev_assistant", "com.google.android.googlequicksearchbox");
+            if (prev != null && !prev.isEmpty() && !prev.equals(pkg)) {
+                exec("cmd role add-role-holder android.app.role.ASSISTANT " + prev);
+            } else {
+                exec("cmd role remove-role-holder android.app.role.ASSISTANT " + pkg);
+            }
+            exec("settings put system quick_turn_on_voice_assistant 0");
+            Log.i(TAG, "disabled 0ms Digital Assistant trigger (restored=" + prev + ")");
+            return true;
+        }
+    }
 }

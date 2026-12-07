@@ -25,7 +25,8 @@ Pixel Power renders a Material You 2×2 power menu overlay with live frosted-gla
   - **Safe mode:** long-press **Power off** or **Restart** for a Material You "Reboot to safe mode" confirmation (`IPowerManager.rebootSafeMode`).
 - **Optional second-tap confirmation:** off by default to match Pixel; enable **Confirm before Power off / Restart** in the app so the first tap arms the button (`Tap again`) for 3.5 seconds before running.
 - **Dry-run mode:** toggle **Dry-run mode** to log commands (`Log.i("PixelPower", "DRY_RUN: ...")`) and display a pill banner instead of running destructive power/lockdown actions.
-- **ColorOS replacement & fail-safe:** detects `OplusGlobalActionsDialog$ActionsDialog` via accessibility events, dismisses it immediately (`ACTION_CLOSE_SYSTEM_DIALOGS` via Shizuku binder, or `GLOBAL_ACTION_BACK` fallback), and opens Pixel Power. Nothing in ColorOS is disabled or modified — turn off **Replace ColorOS power menu** or stop the app and ColorOS's native power screen works again immediately.
+- **0ms Digital Assistant long-press Power trigger:** registers a lightweight `VoiceInteractionService` (`PowerAssistService` / `PowerAssistSessionService`). When enabled via **Long-press Power via Digital Assistant (0ms ColorOS)** in the app, holding the physical power button invokes Pixel Power directly — ColorOS's slide-to-power-off screen never opens at all (0ms flash, including on the lock screen). Long-press Home still forwards to Google Assistant / Gemini.
+- **ColorOS replacement & fail-safe:** detects `OplusGlobalActionsDialog$ActionsDialog` via accessibility events (e.g. on **Power + Volume Up** or when using ColorOS's Power menu setting), dismisses it immediately via `ACTION_CLOSE_SYSTEM_DIALOGS(reason="dream")` (`completeDismiss()` fast path, skipping ColorOS's ~140ms fade-out), and opens Pixel Power. Nothing in ColorOS is disabled or modified — turn off the switches or stop the app and ColorOS's native power screen works again immediately.
 
 ## Triggers & External Integration
 
@@ -46,9 +47,9 @@ Pixel Power renders a Material You 2×2 power menu overlay with live frosted-gla
    startActivity(new Intent("app.pixelpower.SHOW").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
    ```
 
-2. **Hardware buttons (automatic ColorOS replacement):**
-   - **Power + Volume Up** opens the power menu right away (ColorOS's dialog is intercepted and replaced).
-   - **Long-press Power:** if ColorOS currently opens Google Assistant on long-press Power, switch it in **Settings → System / Additional settings → Power button → Press and hold the Power button → Power menu**.
+2. **Hardware buttons:**
+   - **Long-press Power (0ms, recommended):** enable **Long-press Power via Digital Assistant (0ms ColorOS)** in the app (sets Pixel Power as the `ASSISTANT` role holder and switches ColorOS long-press Power to Voice Assistant so ColorOS's power screen never opens at all). Toggling it off restores your previous assistant automatically.
+   - **Power + Volume Up (or ColorOS Power menu setting):** automatically intercepted and replaced by `PowerService` (also acts as the fail-safe if Pixel Power is stopped).
 3. **Quick Settings tile:** add the **Power menu** tile (`PowerTileService`) in Quick Settings.
 4. **Launcher shortcut:** long-press the **Pixel Power** app icon → **Power menu**.
 
@@ -85,5 +86,5 @@ adb shell am broadcast -a app.pixelpower.TEST_SET_ENABLED -n app.pixelpower/.Tes
 
 ## How to Turn Off
 
-- **Temporarily:** open **Pixel Power** and toggle off **Replace ColorOS power menu**.
+- **Temporarily:** open **Pixel Power** and toggle off **Long-press Power via Digital Assistant (0ms ColorOS)** (restores Google Assistant and Power menu) and/or **Replace ColorOS power menu**.
 - **Completely:** disable **Pixel Power** in **Settings → Accessibility**, or uninstall `app.pixelpower`. Because ColorOS is never modified, the native power menu returns immediately.

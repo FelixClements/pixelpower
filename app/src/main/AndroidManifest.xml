@@ -43,7 +43,35 @@
             </intent-filter>
         </service>
 
-        <!-- Exported trigger for Pixel Shade, shortcuts, gestures, or adb: am start -a app.pixelpower.SHOW -->
+        <service
+            android:name=".PowerAssistService"
+            android:exported="true"
+            android:label="Pixel Power"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".PowerAssistSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+            android:name=".PowerRecognitionService"
+            android:exported="true"
+            android:label="Pixel Power">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
+        <!-- Exported trigger for Pixel Shade, shortcuts, gestures, Digital Assistant, or adb -->
         <activity
             android:name=".ShowPowerMenuActivity"
             android:excludeFromRecents="true"
@@ -55,6 +83,10 @@
             android:theme="@style/TransparentTheme">
             <intent-filter>
                 <action android:name="app.pixelpower.SHOW" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

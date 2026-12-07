@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_power"
+        android:shortcutId="open_power_menu"
+        android:shortcutLongLabel="@string/shortcut_power_menu"
+        android:shortcutShortLabel="@string/shortcut_power_menu">
+        <intent
+            android:action="app.pixelpower.SHOW"
+            android:targetClass="app.pixelpower.ShowPowerMenuActivity"
+            android:targetPackage="app.pixelpower" />
+    </shortcut>
+</shortcuts>

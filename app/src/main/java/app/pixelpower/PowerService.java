@@ -41,6 +41,7 @@ public class PowerService extends AccessibilityService {
     private long lastInterceptMs;
     private long lastCloseMs;
     private long lastSelfCloseMs;
+    private long lastAssistShowMs;
 
     private final Shizuku.OnBinderReceivedListener onShizuku = () -> {
         Shell.warmUp();
@@ -77,11 +78,21 @@ public class PowerService extends AccessibilityService {
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                 menu.hideNow();
             } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(a)) {
-                if (CLOSE_REASON.equals(i.getStringExtra("reason"))
-                        && SystemClock.uptimeMillis() - lastSelfCloseMs < 800) {
+                String reason = i.getStringExtra("reason");
+                long now = SystemClock.uptimeMillis();
+                if (CLOSE_REASON.equals(reason) && now - lastSelfCloseMs < 800) {
                     return; // our own instant-dismiss broadcast for ColorOS's power dialog
                 }
-                menu.hide();
+                if ((reason == null || "assist".equals(reason) || "voiceinteraction".equals(reason))
+                        && now - lastAssistShowMs < 2000) {
+                    Log.i(TAG, "ignoring delayed assist CLOSE_SYSTEM_DIALOGS reason=" + reason
+                            + " (" + (now - lastAssistShowMs) + "ms)");
+                    return; // PhoneWindowManager's assist broadcast can arrive ~500ms after onShow()
+                }
+                if (menu.isShowing()) {
+                    Log.i(TAG, "hiding menu on CLOSE_SYSTEM_DIALOGS reason=" + reason);
+                    menu.hide();
+                }
             }
         }
     };
@@ -122,6 +133,12 @@ public class PowerService extends AccessibilityService {
 
     PowerMenu menu() {
         return menu;
+    }
+
+    /** Shows the Pixel power menu from VoiceInteractionSession (ignores delayed "assist" close broadcast). */
+    void showMenuFromAssist() {
+        lastAssistShowMs = SystemClock.uptimeMillis();
+        showMenu(false);
     }
 
     /** Shows the Pixel power menu (called by ShowPowerMenuActivity, PowerTileService, or interceptor). */

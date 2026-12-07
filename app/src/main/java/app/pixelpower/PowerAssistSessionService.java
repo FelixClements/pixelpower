@@ -46,7 +46,7 @@ public class PowerAssistSessionService extends VoiceInteractionSessionService {
 
             PowerService s = PowerService.instance;
             if (s != null) {
-                s.showMenu(false);
+                s.showMenuFromAssist();
             } else {
                 try {
                     Intent i = new Intent(getContext(), ShowPowerMenuActivity.class)

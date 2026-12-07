@@ -53,10 +53,15 @@ Pixel Power renders a Material You 2×2 power menu overlay with live frosted-gla
 3. **Quick Settings tile:** add the **Power menu** tile (`PowerTileService`) in Quick Settings.
 4. **Launcher shortcut:** long-press the **Pixel Power** app icon → **Power menu**.
 
+## Install
+
+1. Download `PixelPower-0.1.apk` from [Releases](https://github.com/FelixClements/pixelpower/releases) and install it.
+2. Follow [Setup](#setup) below.
+
 ## Requirements
 
 - Android 15+ (`minSdk 35`, `targetSdk 36`).
-- [Shizuku](https://github.com/RikkaApps/Shizuku) running (required for Power off, Restart, Safe mode, Lockdown, and instant dismissal of ColorOS's dialog).
+- [Shizuku](https://github.com/RikkaApps/Shizuku) running (required for Power off, Restart, Safe mode, Lockdown, instant dismissal of ColorOS's dialog, and one-tap Digital Assistant setup).
 
 ## Build
 
@@ -66,6 +71,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Requires JDK 17+ (tested with JDK 21) and Android SDK 36 (`sdk.dir` in `local.properties`).
+
+To sign release builds, add `release.signing=/path/to/signing.properties` to `local.properties` (containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`) and run `./gradlew assembleRelease`. Without it, `assembleRelease` produces an unsigned APK.
 
 ## Setup
 
@@ -88,3 +95,11 @@ adb shell am broadcast -a app.pixelpower.TEST_SET_ENABLED -n app.pixelpower/.Tes
 
 - **Temporarily:** open **Pixel Power** and toggle off **Long-press Power via Digital Assistant (0ms ColorOS)** (restores Google Assistant and Power menu) and/or **Replace ColorOS power menu**.
 - **Completely:** disable **Pixel Power** in **Settings → Accessibility**, or uninstall `app.pixelpower`. Because ColorOS is never modified, the native power menu returns immediately.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
+
+## Credits
+
+Layout dimensions, colours, and vector icons follow AOSP SystemUI (`GlobalActionsDialogLite`), © The Android Open Source Project, under the Apache License 2.0.

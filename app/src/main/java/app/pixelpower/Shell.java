@@ -115,9 +115,37 @@ final class Shell {
         EX.execute(r);
     }
 
+    /** Pre-resolves IActivityManager via Shizuku so closeSystemDialogs has zero reflection lag. */
+    static void warmUp() {
+        FAST.execute(() -> {
+            if (!ready()) {
+                return;
+            }
+            try {
+                ensureActivityManager();
+            } catch (Throwable t) {
+                Log.w(TAG, "warmUp failed", t);
+            }
+        });
+    }
+
+    private static void ensureActivityManager() throws ReflectiveOperationException {
+        if (broadcast != null && activityManager != null) {
+            return;
+        }
+        activityManager = service("activity", "android.app.IActivityManager");
+        for (Method m : activityManager.getClass().getMethods()) {
+            if (m.getName().equals("broadcastIntentWithFeature")) {
+                broadcast = m;
+                break;
+            }
+        }
+    }
+
     /**
      * Sends ACTION_CLOSE_SYSTEM_DIALOGS via Shizuku's binder to dismiss ColorOS's
-     * OplusGlobalActionsDialog in a few milliseconds (its receiver dismisses on any reason != "globalactions").
+     * OplusGlobalActionsDialog in a few milliseconds. Using reason="dream" hits
+     * OplusGlobalActionsDialog's completeDismiss() fast path, skipping its ~150ms fade-out animation.
      */
     static void closeSystemDialogs(String reason) {
         FAST.execute(() -> {
@@ -125,15 +153,7 @@ final class Shell {
                     .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                     .putExtra("reason", reason);
             try {
-                if (broadcast == null) {
-                    activityManager = service("activity", "android.app.IActivityManager");
-                    for (Method m : activityManager.getClass().getMethods()) {
-                        if (m.getName().equals("broadcastIntentWithFeature")) {
-                            broadcast = m;
-                            break;
-                        }
-                    }
-                }
+                ensureActivityManager();
                 Class<?>[] types = broadcast.getParameterTypes();
                 Object[] args = new Object[types.length];
                 int[] ints = {0, -1, android.os.Process.myUid() / 100000};
@@ -152,6 +172,7 @@ final class Shell {
             } catch (Throwable t) {
                 Log.w(TAG, "binder closeSystemDialogs failed, using am", t);
                 broadcast = null;
+                activityManager = null;
                 run("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS --es reason " + reason + " >/dev/null");
             }
         });

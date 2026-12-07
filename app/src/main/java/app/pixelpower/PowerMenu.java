@@ -51,12 +51,21 @@ final class PowerMenu {
         EMERGENCY, LOCKDOWN, POWER_OFF, RESTART
     }
 
+    private static final int BASE_FLAGS = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+            | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED;
+    private static final int HIDDEN_FLAGS = BASE_FLAGS
+            | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+
     private final PowerService svc;
     private final WindowManager wm;
     private final Vibrator vibrator;
     private final Handler h = new Handler(Looper.getMainLooper());
 
     private RootView root;
+    private WindowManager.LayoutParams lp;
     private LinearLayout card;
     private LinearLayout safeModeCard;
     private TextView banner;
@@ -79,6 +88,40 @@ final class PowerMenu {
         return showing;
     }
 
+    void warmUp() {
+        ensureWindow();
+    }
+
+    private void ensureWindow() {
+        if (root != null) {
+            return;
+        }
+        Ui.init(svc);
+        pal = new Pal(svc);
+        root = new RootView(svc);
+        root.setVisibility(View.GONE);
+        root.setOnClickListener(v -> hide());
+
+        lp = new WindowManager.LayoutParams(
+                Ui.MATCH, Ui.MATCH,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                HIDDEN_FLAGS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.CENTER;
+        lp.setTitle("PixelPowerMenu");
+        lp.setFitInsetsTypes(0);
+        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        lp.windowAnimations = 0;
+
+        try {
+            wm.addView(root, lp);
+        } catch (Throwable t) {
+            Log.w(TAG, "addView failed", t);
+            root = null;
+            lp = null;
+        }
+    }
+
     void show() {
         show(false);
     }
@@ -87,13 +130,24 @@ final class PowerMenu {
         if (showing && !dismissing) {
             return;
         }
-        hideNow();
+        h.removeCallbacks(clearArm);
+        if (anim != null) {
+            anim.cancel();
+            anim = null;
+        }
         Ui.init(svc);
         pal = new Pal(svc);
+        ensureWindow();
+        if (root == null) {
+            return;
+        }
         showing = true;
         dismissing = false;
         armedTile = null;
+        safeModeCard = null;
         tiles.clear();
+        root.removeAllViews();
+        root.applyPalette(pal);
 
         boolean dryRun = forceDryRun || PowerService.dryRun(svc);
         currentDryRun = dryRun;
@@ -103,9 +157,6 @@ final class PowerMenu {
                 > svc.getResources().getDisplayMetrics().heightPixels;
         Log.i(TAG, "show menu: dark=" + pal.dark + " locked=" + locked + " secure=" + secure
                 + " landscape=" + landscape + " dryRun=" + dryRun + " shizuku=" + Shell.ready());
-
-        root = new RootView(svc);
-        root.setOnClickListener(v -> hide());
 
         LinearLayout centerStack = Ui.column(svc);
         centerStack.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -188,32 +239,43 @@ final class PowerMenu {
         FrameLayout.LayoutParams stackLp = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.CENTER);
         root.addView(centerStack, stackLp);
 
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                Ui.MATCH, Ui.MATCH,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-                        | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.CENTER;
-        lp.setTitle("PixelPowerMenu");
-        lp.setFitInsetsTypes(0);
-        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-        lp.windowAnimations = 0;
-
+        lp.flags = BASE_FLAGS;
         try {
-            wm.addView(root, lp);
+            wm.updateViewLayout(root, lp);
         } catch (Throwable t) {
-            Log.w(TAG, "addView failed", t);
-            root = null;
-            showing = false;
-            return;
+            Log.w(TAG, "updateViewLayout(show) failed", t);
+        }
+        root.setVisibility(View.VISIBLE);
+        root.requestFocus();
+
+        // Prepare initial animation state before first draw, and kick off the animator on the
+        // first pre-draw frame so surface/GPU allocation never eats the enter animation.
+        root.setBackdropProgress(0f);
+        card.setAlpha(0f);
+        card.setScaleX(0.90f);
+        card.setScaleY(0.90f);
+        card.setTranslationY(Ui.dpf(14));
+        if (banner.getVisibility() == View.VISIBLE) {
+            banner.setAlpha(0f);
+            banner.setTranslationY(Ui.dpf(10));
         }
 
         hapticClick();
-        animate(true, null);
-        root.post(() -> {
+        final RootView rView = root;
+        rView.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                rView.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (showing && !dismissing && root == rView) {
+                    animate(true, null);
+                }
+                return true;
+            }
+        });
+        rView.post(() -> {
+            if (tiles.isEmpty()) {
+                return;
+            }
             StringBuilder sb = new StringBuilder("tiles:");
             int[] loc = new int[2];
             for (ActionTile t : tiles) {
@@ -241,7 +303,7 @@ final class PowerMenu {
         }
         dismissing = true;
         disarm();
-        animate(false, this::removeWindow);
+        animate(false, this::finishHide);
     }
 
     void hideNow() {
@@ -251,23 +313,40 @@ final class PowerMenu {
             anim = null;
         }
         disarm();
-        removeWindow();
+        finishHide();
     }
 
-    private void removeWindow() {
+    private void finishHide() {
         showing = false;
         dismissing = false;
         safeModeCard = null;
+        if (root != null) {
+            root.setBackdropProgress(0f);
+            root.setVisibility(View.GONE);
+            root.removeAllViews();
+            if (lp != null) {
+                lp.flags = HIDDEN_FLAGS;
+                try {
+                    wm.updateViewLayout(root, lp);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        card = null;
+        banner = null;
+        tiles.clear();
+    }
+
+    void destroy() {
+        hideNow();
         if (root != null) {
             try {
                 wm.removeViewImmediate(root);
             } catch (Throwable ignored) {
             }
             root = null;
+            lp = null;
         }
-        card = null;
-        banner = null;
-        tiles.clear();
     }
 
     private void animate(boolean enter, Runnable onEnd) {
@@ -670,28 +749,31 @@ final class PowerMenu {
     // ---- full-screen root with frosted blur + Back key handling -------------------------------
 
     private final class RootView extends FrameLayout {
-        private final ColorDrawable scrim;
-        private final int maxScrimAlpha;
+        private final ColorDrawable scrim = new ColorDrawable(0);
+        private int maxScrimAlpha;
         private Drawable blurDrawable;
         private Method setBlurRadius;
         private float backdropF;
 
         RootView(Context c) {
             super(c);
-            boolean blurEnabled = wm != null && wm.isCrossWindowBlurEnabled();
-            int scrimColor = blurEnabled ? pal.scrim : (pal.dark ? 0xA8000000 : 0x6E000000);
-            maxScrimAlpha = Color.alpha(scrimColor);
-            scrim = new ColorDrawable(scrimColor);
-            scrim.setAlpha(0);
+            applyPalette(pal);
             setBackground(scrim);
             setFocusable(true);
             setFocusableInTouchMode(true);
         }
 
+        void applyPalette(Pal p) {
+            boolean blurEnabled = wm != null && wm.isCrossWindowBlurEnabled();
+            int scrimColor = blurEnabled ? p.scrim : (p.dark ? 0xA8000000 : 0x6E000000);
+            maxScrimAlpha = Color.alpha(scrimColor);
+            scrim.setColor(scrimColor);
+            scrim.setAlpha(Math.round(maxScrimAlpha * backdropF));
+        }
+
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            requestFocus();
             setupBlur();
         }
 

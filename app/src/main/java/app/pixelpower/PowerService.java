@@ -28,7 +28,11 @@ import rikka.shizuku.Shizuku;
  */
 public class PowerService extends AccessibilityService {
     static final String TAG = Shell.TAG;
-    static final String CLOSE_REASON = "pixelpower";
+    /**
+     * OplusGlobalActionsDialog$13 calls completeDismiss() (instant window removal, zero fade-out)
+     * when ACTION_CLOSE_SYSTEM_DIALOGS has reason="dream", vs. a ~150ms fade animation otherwise.
+     */
+    static final String CLOSE_REASON = "dream";
     static PowerService instance;
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -36,13 +40,16 @@ public class PowerService extends AccessibilityService {
     private String systemGlobalActionsTitle;
     private long lastInterceptMs;
     private long lastCloseMs;
+    private long lastSelfCloseMs;
 
-    private final Shizuku.OnBinderReceivedListener onShizuku = () ->
-            Shell.background(() -> {
-                if (Shell.ready()) {
-                    Shell.grantAll(getPackageName());
-                }
-            });
+    private final Shizuku.OnBinderReceivedListener onShizuku = () -> {
+        Shell.warmUp();
+        Shell.background(() -> {
+            if (Shell.ready()) {
+                Shell.grantAll(getPackageName());
+            }
+        });
+    };
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("power", Context.MODE_PRIVATE);
@@ -70,8 +77,9 @@ public class PowerService extends AccessibilityService {
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                 menu.hideNow();
             } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(a)) {
-                if (CLOSE_REASON.equals(i.getStringExtra("reason"))) {
-                    return; // our own broadcast sent to dismiss ColorOS's power dialog
+                if (CLOSE_REASON.equals(i.getStringExtra("reason"))
+                        && SystemClock.uptimeMillis() - lastSelfCloseMs < 800) {
+                    return; // our own instant-dismiss broadcast for ColorOS's power dialog
                 }
                 menu.hide();
             }
@@ -83,6 +91,7 @@ public class PowerService extends AccessibilityService {
         instance = this;
         Ui.init(this);
         menu = new PowerMenu(this);
+        menu.warmUp();
         systemGlobalActionsTitle = resolveGlobalActionsTitle();
 
         IntentFilter f = new IntentFilter();
@@ -267,6 +276,7 @@ public class PowerService extends AccessibilityService {
             // If Shizuku is ready and ColorOS sent a follow-up window event, reinforce dismissal safely.
             if (shizuku && now - lastCloseMs >= 120) {
                 lastCloseMs = now;
+                lastSelfCloseMs = now;
                 Shell.closeSystemDialogs(CLOSE_REASON);
             }
             return;
@@ -275,6 +285,7 @@ public class PowerService extends AccessibilityService {
         lastCloseMs = now;
         Log.i(TAG, "dismissing ColorOS power dialog (shizuku=" + shizuku + ")");
         if (shizuku) {
+            lastSelfCloseMs = now;
             Shell.closeSystemDialogs(CLOSE_REASON);
             if (!menu.isShowing()) {
                 menu.show(false);
@@ -324,7 +335,7 @@ public class PowerService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
         if (menu != null) {
-            menu.hideNow();
+            menu.destroy();
             menu = null;
         }
         instance = null;
